@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import winreg
 
 GROUPS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "startup_groups.json")
@@ -10,38 +9,32 @@ BATCH_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "groups")
 
 
 def _get_process_start_times():
-    """Get start times and paths of all running processes via PowerShell."""
-    ps_script = (
-        "Get-Process | Where-Object { $_.Path } | "
-        "Select-Object ProcessName, Id, StartTime, Path | "
-        "ForEach-Object { "
-        "$st = if ($_.StartTime) { $_.StartTime.ToString('o') } else { '' }; "
-        "Write-Output ($_.ProcessName + '|' + $_.Id.ToString() + '|' + $st + '|' + $_.Path) "
-        "}"
-    )
-    try:
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps_script],
-            capture_output=True, text=True, timeout=10,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-    except Exception:
-        return {}
+    """Get start times and paths of all running processes via psutil."""
+    import psutil
+    from datetime import datetime, timezone
 
     path_map = {}
-    for line in result.stdout.strip().splitlines():
-        parts = line.split("|", 3)
-        if len(parts) < 4:
+    for proc in psutil.process_iter(["pid", "name", "exe", "create_time"]):
+        try:
+            info = proc.info
+            path = info.get("exe")
+            if not path:
+                continue
+            key = path.lower().replace("/", "\\")
+            create_time = info.get("create_time")
+            if create_time:
+                start_time = datetime.fromtimestamp(create_time, tz=timezone.utc).isoformat()
+            else:
+                start_time = ""
+            if key not in path_map or (start_time and start_time < path_map[key].get("start_time", "")):
+                path_map[key] = {
+                    "process_name": info["name"],
+                    "pid": info["pid"],
+                    "start_time": start_time,
+                    "path": path,
+                }
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             continue
-        proc_name, pid, start_time, path = parts
-        key = path.lower().replace("/", "\\")
-        if key not in path_map or (start_time and start_time < path_map[key].get("start_time", "")):
-            path_map[key] = {
-                "process_name": proc_name,
-                "pid": int(pid),
-                "start_time": start_time,
-                "path": path,
-            }
     return path_map
 
 

@@ -17,7 +17,7 @@ A Python tool for managing Windows auto-start programs. Supports querying, addin
 pip install -r autostart_manager/requirements.txt
 ```
 
-Dependencies: `pywin32`, `flask`
+Dependencies: `pywin32`, `flask`, `psutil`
 
 ## Quick Start
 
