@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windows Auto-Start Manager</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; padding: 20px; }
+  h1 { text-align: center; margin-bottom: 24px; color: #00d4ff; font-size: 1.6em; }
+  .container { max-width: 1000px; margin: 0 auto; }
+  .card { background: #16213e; border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,.3); }
+  .card h2 { color: #00d4ff; font-size: 1.1em; margin-bottom: 14px; }
+  .add-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .add-form .field { flex: 1; min-width: 180px; }
+  .add-form label { display: block; font-size: .85em; color: #8892b0; margin-bottom: 4px; }
+  .add-form input, .add-form select {
+    width: 100%; padding: 8px 12px; border: 1px solid #233554; border-radius: 6px;
+    background: #0f1a30; color: #e0e0e0; font-size: .9em;
+  }
+  .add-form button {
+    padding: 8px 20px; border: none; border-radius: 6px; cursor: pointer;
+    background: #00d4ff; color: #0a0a1a; font-weight: 600; font-size: .9em; white-space: nowrap;
+  }
+  .add-form button:hover { background: #00b8d9; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th { text-align: left; padding: 10px 12px; background: #0f1a30; color: #00d4ff; font-size: .85em; text-transform: uppercase; letter-spacing: .5px; }
+  td { padding: 10px 12px; border-bottom: 1px solid #233554; font-size: .9em; vertical-align: middle; }
+  tr:hover td { background: #1a2744; }
+  .cmd { font-family: 'Consolas', monospace; color: #8892b0; word-break: break-all; font-size: .82em; }
+  .source-tag {
+    display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: .78em; font-weight: 600;
+  }
+  .source-tag.registry { background: #1b4332; color: #52b788; }
+  .source-tag.folder { background: #3a1c6e; color: #c77dff; }
+  .btn-disable {
+    padding: 5px 14px; border: none; border-radius: 5px; cursor: pointer;
+    background: #e63946; color: #fff; font-size: .82em; font-weight: 600;
+  }
+  .btn-disable:hover { background: #c1121f; }
+  .btn-disable:disabled { opacity: .4; cursor: not-allowed; }
+  .toast {
+    position: fixed; bottom: 30px; right: 30px; padding: 12px 24px; border-radius: 8px;
+    font-size: .9em; font-weight: 600; z-index: 999; opacity: 0; transition: opacity .3s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+  .toast.ok { background: #1b4332; color: #52b788; }
+  .toast.fail { background: #5c1a1a; color: #ff6b6b; }
+  .empty { text-align: center; padding: 30px; color: #555; font-style: italic; }
+  .count { font-size: .8em; color: #555; }
+
+  /* File browser modal */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 500;
+    justify-content: center; align-items: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: #16213e; border-radius: 12px; width: 640px; max-height: 80vh;
+    display: flex; flex-direction: column; box-shadow: 0 8px 30px rgba(0,0,0,.5);
+  }
+  .modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 16px 20px; border-bottom: 1px solid #233554;
+  }
+  .modal-header h3 { color: #00d4ff; font-size: 1em; }
+  .modal-close {
+    background: none; border: none; color: #8892b0; font-size: 1.4em; cursor: pointer;
+  }
+  .modal-close:hover { color: #fff; }
+  .modal-path {
+    padding: 10px 20px; font-family: 'Consolas', monospace; font-size: .85em;
+    color: #8892b0; background: #0f1a30; border-bottom: 1px solid #233554;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .modal-path .up-btn {
+    padding: 2px 10px; border: 1px solid #233554; border-radius: 4px;
+    background: #16213e; color: #00d4ff; cursor: pointer; font-size: .85em;
+  }
+  .modal-path .up-btn:hover { background: #233554; }
+  .modal-body {
+    flex: 1; overflow-y: auto; padding: 8px 0;
+  }
+  .file-item {
+    display: flex; align-items: center; padding: 7px 20px; cursor: pointer; gap: 10px;
+  }
+  .file-item:hover { background: #1a2744; }
+  .file-item .icon { font-size: 1.1em; width: 22px; text-align: center; }
+  .file-item .fname { flex: 1; font-size: .9em; }
+  .file-item.is-exe .fname { color: #52b788; font-weight: 600; }
+  .file-item.is-dir .fname { color: #7ec8e3; }
+  .file-item .fext { font-size: .75em; color: #555; width: 50px; text-align: right; }
+  .modal-footer {
+    padding: 12px 20px; border-top: 1px solid #233554; display: flex; gap: 10px; justify-content: flex-end;
+  }
+  .modal-footer button {
+    padding: 8px 18px; border: none; border-radius: 6px; cursor: pointer;
+    font-size: .88em; font-weight: 600;
+  }
+  .btn-cancel { background: #233554; color: #e0e0e0; }
+  .btn-cancel:hover { background: #2d4466; }
+  .btn-select { background: #00d4ff; color: #0a0a1a; }
+  .btn-select:hover { background: #00b8d9; }
+  .btn-select:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* Group styles */
+  .group-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .group-card { background: #0f1a30; border-radius: 8px; padding: 14px; margin-bottom: 12px; border: 1px solid #233554; }
+  .group-title-bar { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+  .group-title-bar .arrow { transition: transform .2s; font-size: .8em; color: #8892b0; }
+  .group-title-bar .arrow.open { transform: rotate(90deg); }
+  .group-title-bar .gname { flex: 1; font-weight: 600; color: #e0e0e0; font-size: .95em; }
+  .group-title-bar .gcount { font-size: .78em; color: #555; }
+  .group-status { font-size: .75em; padding: 2px 8px; border-radius: 4px; font-weight: 600; }
+  .group-status.on { background: #1b4332; color: #52b788; }
+  .group-status.off { background: #3a2020; color: #e63946; }
+  .group-actions { display: flex; gap: 6px; }
+  .group-actions button, .btn-sm {
+    padding: 4px 10px; border: none; border-radius: 4px; cursor: pointer;
+    font-size: .78em; font-weight: 600;
+  }
+  .btn-enable { background: #1b4332; color: #52b788; }
+  .btn-enable:hover { background: #245a40; }
+  .btn-group-disable { background: #5c1a1a; color: #ff6b6b; }
+  .btn-group-disable:hover { background: #7a2222; }
+  .btn-group-del { background: #233554; color: #e63946; }
+  .btn-group-del:hover { background: #3a1c1c; }
+  .btn-preview { background: #233554; color: #00d4ff; }
+  .btn-preview:hover { background: #2d4466; }
+  .group-body { margin-top: 12px; }
+  .prog-list { list-style: none; }
+  .prog-item {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    background: #16213e; border-radius: 6px; margin-bottom: 4px; border: 1px solid transparent;
+  }
+  .prog-item.dragging { opacity: .4; border: 1px dashed #00d4ff; }
+  .prog-item.drag-over { border-top: 2px solid #00d4ff; }
+  .prog-item .handle { cursor: grab; color: #555; font-size: 1em; user-select: none; }
+  .prog-item .handle:active { cursor: grabbing; }
+  .prog-item .pidx { font-size: .78em; color: #555; width: 20px; text-align: center; }
+  .prog-item .pname { font-weight: 600; font-size: .88em; flex: 0 0 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prog-item .ppath { font-family: 'Consolas', monospace; font-size: .8em; color: #8892b0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prog-item .btn-del-prog {
+    padding: 2px 8px; border: none; border-radius: 3px; cursor: pointer;
+    background: #233554; color: #e63946; font-size: .78em;
+  }
+  .prog-item .btn-del-prog:hover { background: #3a1c1c; }
+  .add-prog-row { display: flex; gap: 8px; margin-top: 10px; }
+  .add-prog-row input { flex: 1; padding: 6px 10px; border: 1px solid #233554; border-radius: 5px; background: #1a1a2e; color: #e0e0e0; font-size: .85em; }
+  .add-prog-row button { padding: 6px 14px; border: none; border-radius: 5px; cursor: pointer; font-size: .85em; font-weight: 600; }
+  .btn-add-prog { background: #00d4ff; color: #0a0a1a; }
+  .btn-add-prog:hover { background: #00b8d9; }
+  .btn-browse-prog { background: #0f1a30; color: #00d4ff; border: 1px solid #233554 !important; }
+
+  /* Preview modal */
+  .preview-content { padding: 16px 20px; font-family: 'Consolas', monospace; font-size: .85em; color: #8892b0; white-space: pre-wrap; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Windows Auto-Start Manager</h1>
+
+  <div class="card">
+    <h2>Add Auto-Start Item</h2>
+    <div class="add-form">
+      <div class="field">
+        <label>Name</label>
+        <input id="add-name" placeholder="MyApp">
+      </div>
+      <div class="field" style="flex:2">
+        <label>Program Path</label>
+        <div style="display:flex;gap:6px">
+          <input id="add-path" placeholder="C:\Program Files\MyApp\myapp.exe" style="flex:1">
+          <button type="button" onclick="openBrowser()" style="padding:8px 14px;border:1px solid #233554;border-radius:6px;background:#0f1a30;color:#00d4ff;cursor:pointer;white-space:nowrap">Browse...</button>
+        </div>
+      </div>
+      <div class="field" style="flex:.8">
+        <label>Source</label>
+        <select id="add-source">
+          <option value="HKCU">Registry (User)</option>
+          <option value="HKLM">Registry (System)</option>
+          <option value="UserStartup">Startup Folder (User)</option>
+        </select>
+      </div>
+      <button onclick="addItem()">Add</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Startup Items <span id="count" class="count"></span>
+      <button onclick="loadItems(true)" style="float:right;padding:5px 14px;border:1px solid #233554;border-radius:5px;background:#0f1a30;color:#00d4ff;cursor:pointer;font-size:.78em;font-weight:600">Refresh with Start Times</button>
+    </h2>
+    <table>
+      <thead>
+        <tr><th>#</th><th>Name</th><th>Command / Path</th><th>Start Time</th><th>Status</th><th>Source</th><th>Action</th></tr>
+      </thead>
+      <tbody id="tbody">
+        <tr><td colspan="7" class="empty">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Startup Groups -->
+  <div class="card">
+    <div class="group-header">
+      <h2 style="margin-bottom:0">Startup Groups</h2>
+      <div style="flex:1"></div>
+      <input id="new-group-name" placeholder="Group name" style="padding:6px 10px;border:1px solid #233554;border-radius:5px;background:#0f1a30;color:#e0e0e0;font-size:.85em;width:180px">
+      <button onclick="createGroup()" class="btn-add-prog" style="padding:6px 14px;border:none;border-radius:5px;cursor:pointer;font-size:.85em;font-weight:600">+ New Group</button>
+    </div>
+    <div id="groups-list"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<!-- File browser modal -->
+<div id="browser-modal" class="modal-overlay" onclick="if(event.target===this)closeBrowser()">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Select Program</h3>
+      <button class="modal-close" onclick="closeBrowser()">&times;</button>
+    </div>
+    <div class="modal-path">
+      <button class="up-btn" id="up-btn" onclick="browseUp()" title="Parent folder">&#x25B2; Up</button>
+      <span id="browse-current">Loading...</span>
+    </div>
+    <div class="modal-body" id="browse-list"></div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeBrowser()">Cancel</button>
+      <button class="btn-select" id="btn-select" disabled onclick="selectFile()">Select</button>
+    </div>
+  </div>
+</div>
+
+<!-- Preview modal -->
+<div id="preview-modal" class="modal-overlay" onclick="if(event.target===this)closePreview()">
+  <div class="modal" style="width:560px">
+    <div class="modal-header">
+      <h3 id="preview-title">Preview</h3>
+      <button class="modal-close" onclick="closePreview()">&times;</button>
+    </div>
+    <div class="preview-content" id="preview-content"></div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closePreview()">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let items = [];
+
+async function loadItems(withTimes) {
+  const url = withTimes ? '/api/startups?times=1' : '/api/startups';
+  const res = await fetch(url);
+  items = await res.json();
+  render();
+}
+
+function formatTime(st) {
+  if (!st) return '<span style="color:#555">-</span>';
+  try {
+    const d = new Date(st);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  } catch { return esc(st); }
+}
+
+function render() {
+  const tbody = document.getElementById('tbody');
+  document.getElementById('count').textContent = `(${items.length})`;
+  if (!items.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">No auto-start items found.</td></tr>';
+    return;
+  }
+  const hasTimes = items.some(it => it.start_time !== undefined);
+  tbody.innerHTML = items.map((it, i) => {
+    const srcCls = it.type === 'registry' ? 'registry' : 'folder';
+    const timeCell = hasTimes ? `<td style="font-size:.82em;font-family:Consolas,monospace;color:#8892b0">${formatTime(it.start_time)}</td>` : '';
+    const statusCell = hasTimes
+      ? (it.running ? '<td><span class="source-tag registry">Running</span></td>' : '<td><span style="color:#555;font-size:.78em">-</span></td>')
+      : '';
+    return `<tr>
+      <td>${i + 1}</td>
+      <td>${esc(it.name)}</td>
+      <td class="cmd">${esc(it.command)}</td>
+      ${timeCell}${statusCell}
+      <td><span class="source-tag ${srcCls}">${esc(it.source)}</span></td>
+      <td><button class="btn-disable" onclick="disableItem(${i})">Disable</button></td>
+    </tr>`;
+  }).join('');
+}
+
+async function disableItem(index) {
+  const it = items[index];
+  const btn = document.querySelectorAll('.btn-disable')[index];
+  btn.disabled = true;
+  const res = await fetch('/api/startups/disable', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name: it.name, type: it.type, hive: it.hive, folder: it.folder})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) loadItems();
+  else btn.disabled = false;
+}
+
+async function addItem() {
+  const name = document.getElementById('add-name').value.trim();
+  const path = document.getElementById('add-path').value.trim();
+  const source = document.getElementById('add-source').value;
+  if (!name || !path) { showToast('Name and path are required.', false); return; }
+  const res = await fetch('/api/startups/add', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name, path, source})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) {
+    document.getElementById('add-name').value = '';
+    document.getElementById('add-path').value = '';
+    loadItems();
+  }
+}
+
+function showToast(msg, ok) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + (ok ? 'ok' : 'fail');
+  setTimeout(() => t.className = 'toast', 2500);
+}
+
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+loadItems();
+
+/* ── File browser ── */
+let browsePath = '';
+let browseParent = '';
+let browseItems = [];
+let selectedFile = null;
+
+function openBrowser() {
+  document.getElementById('browser-modal').classList.add('open');
+  browseTo('');
+}
+
+function closeBrowser() {
+  document.getElementById('browser-modal').classList.remove('open');
+  selectedFile = null;
+}
+
+async function browseTo(path) {
+  const list = document.getElementById('browse-list');
+  list.innerHTML = '<div style="padding:20px;text-align:center;color:#555">Loading...</div>';
+  try {
+    const res = await fetch('/api/browse?path=' + encodeURIComponent(path));
+    const data = await res.json();
+    if (data.error) {
+      list.innerHTML = `<div style="padding:20px;text-align:center;color:#e63946">${esc(data.error)}</div>`;
+      return;
+    }
+    browsePath = data.current;
+    browseParent = data.parent || '';
+    browseItems = data.items || [];
+    document.getElementById('browse-current').textContent = browsePath || 'Drives';
+    document.getElementById('up-btn').style.display = browseParent !== '' && browseParent !== browsePath ? '' : 'none';
+    selectedFile = null;
+    document.getElementById('btn-select').disabled = true;
+
+    if (!browseItems.length) {
+      list.innerHTML = '<div style="padding:20px;text-align:center;color:#555">Empty folder</div>';
+      return;
+    }
+    list.innerHTML = browseItems.map((it, i) => {
+      if (it.is_dir) {
+        return `<div class="file-item is-dir" data-idx="${i}">
+          <span class="icon"> </span><span class="fname">${esc(it.name)}</span><span class="fext">dir</span>
+        </div>`;
+      }
+      const cls = it.is_exe ? 'is-exe' : '';
+      const icon = it.is_exe ? '⚡' : ' ';
+      return `<div class="file-item ${cls}" data-idx="${i}">
+        <span class="icon">${icon}</span><span class="fname">${esc(it.name)}</span><span class="fext">${esc(it.ext)}</span>
+      </div>`;
+    }).join('');
+
+    list.querySelectorAll('.file-item').forEach(el => {
+      const idx = parseInt(el.dataset.idx);
+      const item = browseItems[idx];
+      if (item.is_dir) {
+        el.addEventListener('dblclick', () => browseTo(item.path));
+        el.addEventListener('click', () => {
+          clearSelection();
+          el.style.background = '#1a2744';
+          selectedFile = null;
+          document.getElementById('btn-select').disabled = true;
+        });
+      } else {
+        el.addEventListener('click', () => {
+          clearSelection();
+          el.style.background = '#1a2744';
+          selectedFile = item.path;
+          document.getElementById('btn-select').disabled = !item.is_exe;
+          if (!item.is_exe) showToast('Only executable files can be selected.', false);
+        });
+      }
+    });
+  } catch (e) {
+    list.innerHTML = `<div style="padding:20px;text-align:center;color:#e63946">Network error</div>`;
+  }
+}
+
+function clearSelection() {
+  document.querySelectorAll('.file-item').forEach(e => e.style.background = '');
+}
+
+function browseUp() {
+  if (browseParent) browseTo(browseParent);
+}
+
+function selectFile() {
+  if (!selectedFile) return;
+  document.getElementById('add-path').value = selectedFile;
+  const nameInput = document.getElementById('add-name');
+  if (!nameInput.value.trim()) {
+    const base = selectedFile.split('\\').pop().replace(/\.[^.]+$/, '');
+    nameInput.value = base;
+  }
+  closeBrowser();
+}
+
+/* ── Startup Groups ── */
+let groups = [];
+let expandedGroups = new Set();
+let browseTarget = null; // which input to fill when browsing for group programs
+
+async function loadGroups() {
+  const res = await fetch('/api/groups');
+  groups = await res.json();
+  renderGroups();
+}
+
+function renderGroups() {
+  const el = document.getElementById('groups-list');
+  if (!groups.length) {
+    el.innerHTML = '<div class="empty">No groups created yet.</div>';
+    return;
+  }
+  el.innerHTML = groups.map((g, gi) => {
+    const expanded = expandedGroups.has(g.name);
+    const statusCls = g.enabled ? 'on' : 'off';
+    const statusText = g.enabled ? 'ON' : 'OFF';
+    return `<div class="group-card">
+      <div class="group-title-bar" onclick="toggleGroup('${esc(g.name)}')">
+        <span class="arrow ${expanded ? 'open' : ''}">&#x25B6;</span>
+        <span class="gname">${esc(g.name)}</span>
+        <span class="gcount">${g.programs.length} programs</span>
+        <span class="group-status ${statusCls}">${statusText}</span>
+      </div>
+      <div class="group-actions" style="margin-top:8px">
+        ${g.enabled
+          ? `<button class="btn-group-disable" onclick="event.stopPropagation();toggleGroupEnable('${esc(g.name)}',false)">Disable</button>`
+          : `<button class="btn-enable" onclick="event.stopPropagation();toggleGroupEnable('${esc(g.name)}',true)">Enable</button>`}
+        <button class="btn-preview" onclick="event.stopPropagation();previewGroup('${esc(g.name)}')">Preview .bat</button>
+        <button class="btn-group-del" onclick="event.stopPropagation();deleteGroup('${esc(g.name)}')">Delete</button>
+      </div>
+      ${expanded ? renderGroupBody(g, gi) : ''}
+    </div>`;
+  }).join('');
+
+  // attach drag events
+  el.querySelectorAll('.prog-item[draggable]').forEach(item => {
+    item.addEventListener('dragstart', onDragStart);
+    item.addEventListener('dragover', onDragOver);
+    item.addEventListener('dragleave', onDragLeave);
+    item.addEventListener('drop', onDrop);
+    item.addEventListener('dragend', onDragEnd);
+  });
+}
+
+function renderGroupBody(g, gi) {
+  const progsHtml = g.programs.length
+    ? `<ul class="prog-list" data-group="${esc(g.name)}">
+        ${g.programs.map((p, pi) => `
+          <li class="prog-item" draggable="true" data-gi="${gi}" data-pi="${pi}">
+            <span class="handle" title="Drag to reorder">&#x2630;</span>
+            <span class="pidx">${pi + 1}</span>
+            <span class="pname" title="${esc(p.name)}">${esc(p.name)}</span>
+            <span class="ppath" title="${esc(p.path)}">${esc(p.path)}</span>
+            <button class="btn-del-prog" onclick="removeProg('${esc(g.name)}',${pi})">x</button>
+          </li>`).join('')}
+      </ul>`
+    : '<div style="padding:10px;color:#555;font-size:.85em;font-style:italic">No programs in this group.</div>';
+
+  return `<div class="group-body">
+    ${progsHtml}
+    <div class="add-prog-row" data-group="${esc(g.name)}">
+      <input placeholder="Program name" class="ap-name" style="flex:0 0 130px">
+      <input placeholder="Program path" class="ap-path" style="flex:1">
+      <button class="btn-browse-prog" onclick="openBrowserForGroup(this)">Browse</button>
+      <button class="btn-add-prog" onclick="addProgToGroup('${esc(g.name)}',this)">Add</button>
+    </div>
+  </div>`;
+}
+
+function toggleGroup(name) {
+  if (expandedGroups.has(name)) expandedGroups.delete(name);
+  else expandedGroups.add(name);
+  renderGroups();
+}
+
+async function createGroup() {
+  const input = document.getElementById('new-group-name');
+  const name = input.value.trim();
+  if (!name) { showToast('Group name required.', false); return; }
+  const res = await fetch('/api/groups/create', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) { input.value = ''; expandedGroups.add(name); loadGroups(); }
+}
+
+async function deleteGroup(name) {
+  if (!confirm(`Delete group "${name}"?`)) return;
+  const res = await fetch('/api/groups/delete', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) { expandedGroups.delete(name); loadGroups(); loadItems(); }
+}
+
+async function toggleGroupEnable(name, enable) {
+  const url = enable ? '/api/groups/enable' : '/api/groups/disable';
+  const res = await fetch(url, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) { loadGroups(); loadItems(); }
+}
+
+async function addProgToGroup(groupName, btn) {
+  const row = btn.parentElement;
+  const name = row.querySelector('.ap-name').value.trim();
+  const path = row.querySelector('.ap-path').value.trim();
+  if (!name || !path) { showToast('Name and path required.', false); return; }
+  const res = await fetch('/api/groups/add-program', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({group: groupName, name, path})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) { expandedGroups.add(groupName); loadGroups(); }
+}
+
+async function removeProg(groupName, index) {
+  const res = await fetch('/api/groups/remove-program', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({group: groupName, index})
+  });
+  const data = await res.json();
+  showToast(data.message, data.ok);
+  if (data.ok) { expandedGroups.add(groupName); loadGroups(); }
+}
+
+async function previewGroup(name) {
+  const res = await fetch('/api/groups/preview?name=' + encodeURIComponent(name));
+  const data = await res.json();
+  document.getElementById('preview-title').textContent = `Preview: ${name}.bat`;
+  document.getElementById('preview-content').textContent = data.content;
+  document.getElementById('preview-modal').classList.add('open');
+}
+
+function closePreview() {
+  document.getElementById('preview-modal').classList.remove('open');
+}
+
+// Browse for group program (reuse file browser modal)
+function openBrowserForGroup(btn) {
+  browseTarget = btn.parentElement; // the .add-prog-row
+  document.getElementById('browser-modal').classList.add('open');
+  browseTo('');
+}
+
+// Override selectFile to support both contexts
+const _origSelectFile = selectFile;
+selectFile = function() {
+  if (!selectedFile) return;
+  if (browseTarget) {
+    // filling group program fields
+    browseTarget.querySelector('.ap-path').value = selectedFile;
+    const nameInput = browseTarget.querySelector('.ap-name');
+    if (!nameInput.value.trim()) {
+      nameInput.value = selectedFile.split('\\').pop().replace(/\.[^.]+$/, '');
+    }
+    browseTarget = null;
+    closeBrowser();
+  } else {
+    _origSelectFile();
+  }
+};
+
+// Drag and drop
+let dragItem = null;
+function onDragStart(e) {
+  dragItem = this;
+  this.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', '');
+}
+function onDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  if (this !== dragItem) this.classList.add('drag-over');
+}
+function onDragLeave() {
+  this.classList.remove('drag-over');
+}
+async function onDrop(e) {
+  e.preventDefault();
+  this.classList.remove('drag-over');
+  if (!dragItem || this === dragItem) return;
+  const gi = parseInt(dragItem.dataset.gi);
+  const fromPi = parseInt(dragItem.dataset.pi);
+  const toPi = parseInt(this.dataset.pi);
+  const groupName = groups[gi].name;
+  const progs = [...groups[gi].programs];
+  const [moved] = progs.splice(fromPi, 1);
+  progs.splice(toPi, 0, moved);
+  const res = await fetch('/api/groups/reorder', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({group: groupName, programs: progs})
+  });
+  const data = await res.json();
+  if (data.ok) { expandedGroups.add(groupName); loadGroups(); }
+  else showToast(data.message, false);
+}
+function onDragEnd() {
+  this.classList.remove('dragging');
+  document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+  dragItem = null;
+}
+
+loadGroups();
+</script>
+</body>
+</html>
